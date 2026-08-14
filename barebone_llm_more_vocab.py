@@ -106,7 +106,7 @@ class BareboneLLM(nn.Module):
         self.transformer_layer = nn.TransformerEncoderLayer(
             d_model=d_model,
             nhead=2,  # 2 attention heads
-            dim_feedforward=64,
+            dim_feedforward=128,
             dropout=0.1,
             batch_first=True,
             activation='relu'
@@ -294,6 +294,12 @@ if __name__ == "__main__":
     # Test: generate "world is ..."
     print("\nPrompt: 'world is '")
     prompt = string_to_prompt("world is ", dataset.vocab)
+    generated = generate(model, prompt, dataset.seq_len, vocab_inv, device=device)
+    output = ''.join([vocab_inv.get(t, '?') for t in generated if t != dataset.vocab['<pad>'] and t != dataset.vocab['<start>']])
+    print(f"Generated: {output}")
+
+    print("\nPrompt: 'pyramid is in '")
+    prompt = string_to_prompt("pyramid is in ", dataset.vocab)
     generated = generate(model, prompt, dataset.seq_len, vocab_inv, device=device)
     
     output = ''.join([vocab_inv.get(t, '?') for t in generated if t != dataset.vocab['<pad>'] and t != dataset.vocab['<start>']])
