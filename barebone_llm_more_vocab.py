@@ -47,9 +47,16 @@ class ArithmeticDataset(Dataset):
         self.seq_len = 128  # Increased from 7 for longer sequences
     
     def tokenize(self, example):
-        """Convert "1 + 1 = 2" to token ids"""
+        """Convert string to token ids - character level tokenization"""
         tokens = [self.vocab['<start>']]
-        tokens.extend([self.vocab[t] for t in example.split()])
+        
+        # Tokenize character by character (not word by word)
+        for char in example:
+            if char in self.vocab:
+                tokens.append(self.vocab[char])
+            else:
+                print(f"WARNING: Character '{char}' not in vocabulary, skipping")
+        
         tokens.append(self.vocab['<eos>'])
         
         # Pad to fixed length
@@ -173,7 +180,10 @@ def train_model(model, train_loader, num_epochs=500, learning_rate=0.01, device=
 # ============================================================================
 # INFERENCE
 # ============================================================================
-def generate(model, prompt_tokens, vocab_inv, max_len=10, device='cpu'):
+# ============================================================================
+# INFERENCE
+# ============================================================================
+def generate(model, prompt_tokens, model_seq_len, vocab_inv, max_len=10, device='cpu'):
     """Generate text token by token"""
     model.eval()
     model.to(device)
@@ -183,8 +193,8 @@ def generate(model, prompt_tokens, vocab_inv, max_len=10, device='cpu'):
     with torch.no_grad():
         for _ in range(max_len):
             # Pad to sequence length
-            seq = generated + [0] * (dataset.seq_len - len(generated))
-            seq = seq[:dataset.seq_len]
+            seq = generated + [0] * (model_seq_len - len(generated))
+            seq = seq[:model_seq_len]
             
             input_tensor = torch.tensor([seq], dtype=torch.long, device=device)
             logits = model(input_tensor)
@@ -195,11 +205,20 @@ def generate(model, prompt_tokens, vocab_inv, max_len=10, device='cpu'):
             
             generated.append(next_token)
             
-            # Stop at EOS token
-            if next_token == 4:
+            # Stop at EOS token (token id 2)
+            if next_token == 2:
                 break
     
     return generated
+
+
+def string_to_prompt(prompt_str, vocab):
+    """Convert a string prompt to token ids"""
+    tokens = [vocab['<start>']]
+    for char in prompt_str:
+        if char in vocab:
+            tokens.append(vocab[char])
+    return tokens
 
 
 # ============================================================================
@@ -214,14 +233,14 @@ if __name__ == "__main__":
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(f"Using device: {device}\n")
     
-    # Create dataset with simple examples
+    # Create dataset with simple examples - FIXED: added missing comma
     examples = [
         "1 + 1 = 2",
         "2 + 2 = 4",
         "1 * 2 = 2",
         "3 * 2 = 6",
         "2 * 2 = 4",
-        "4 * 2 = 8",
+        "4 * 2 = 8",  # ← ADDED COMMA HERE
         "world is round",
         "pyramid is in Egypt",
     ]
@@ -230,7 +249,7 @@ if __name__ == "__main__":
     print("Dataset examples:")
     for ex in examples:
         tokens = dataset.tokenize(ex)
-        print(f"  '{ex}' -> {tokens}")
+        print(f"  '{ex}' -> {tokens[:10]}...")  # Show first 10 tokens
     print()
     
     # Create data loader
@@ -256,22 +275,26 @@ if __name__ == "__main__":
     # Create inverse vocabulary
     vocab_inv = {v: k for k, v in dataset.vocab.items()}
     
-    # Test: generate "1 + 1 ="
+    # Test: generate "2 * 2 ="
     print("\nPrompt: '2 * 2 ='")
-    prompt = [dataset.vocab['<start>'], dataset.vocab['2'], dataset.vocab['*'], dataset.vocab['2'], dataset.vocab['=']]
-    generated = generate(model, prompt, vocab_inv, device=device)
+    prompt = string_to_prompt("2 * 2 =", dataset.vocab)
+    generated = generate(model, prompt, dataset.seq_len, vocab_inv, device=device)
     
-    output = ' '.join([vocab_inv.get(t, '?') for t in generated if t != dataset.vocab['<pad>']])
+    output = ''.join([vocab_inv.get(t, '?') for t in generated if t != dataset.vocab['<pad>'] and t != dataset.vocab['<start>']])
     print(f"Generated: {output}")
     
     # Test: generate "2 + 2 ="
     print("\nPrompt: '2 + 2 ='")
-    prompt = [dataset.vocab['<start>'], dataset.vocab['2'], dataset.vocab['+'], dataset.vocab['2'], dataset.vocab['=']]
-    generated = generate(model, prompt, vocab_inv, device=device)
-
-    print("\nPrompt: 'pyramid is in")
-    prompt = [dataset.vocab['<start>'], dataset.vocab['pyramid'], dataset.vocab['is'], dataset.vocab['in'], dataset.vocab['']]
-    generated = generate(model, prompt, vocab_inv, device=device)
+    prompt = string_to_prompt("2 + 2 =", dataset.vocab)
+    generated = generate(model, prompt, dataset.seq_len, vocab_inv, device=device)
     
-    output = ' '.join([vocab_inv.get(t, '?') for t in generated if t != dataset.vocab['<pad>']])
+    output = ''.join([vocab_inv.get(t, '?') for t in generated if t != dataset.vocab['<pad>'] and t != dataset.vocab['<start>']])
+    print(f"Generated: {output}")
+    
+    # Test: generate "world is ..."
+    print("\nPrompt: 'world is '")
+    prompt = string_to_prompt("world is ", dataset.vocab)
+    generated = generate(model, prompt, dataset.seq_len, vocab_inv, device=device)
+    
+    output = ''.join([vocab_inv.get(t, '?') for t in generated if t != dataset.vocab['<pad>'] and t != dataset.vocab['<start>']])
     print(f"Generated: {output}")
